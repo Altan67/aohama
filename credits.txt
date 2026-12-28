@@ -1,0 +1,20 @@
+Aohama — Gare fictive, ligne Aoshio
+
+La promenade s’inspire de Tokyo Platform de Norio.
+https://norio.github.io/tokyo-platform/
+
+Photographies et surfaces CC0 de Poly Haven, préparées pour le rendu WebGL
+https://polyhaven.com/license
+
+Evening Road 01 (Pure Sky) — Jarod Guest, Sergej Majboroda
+https://polyhaven.com/a/evening_road_01_puresky
+Concrete Pavement 02 — Charlotte Baglioni
+https://polyhaven.com/a/concrete_pavement_02
+Gravel Stones — Amal Kumar
+https://polyhaven.com/a/gravel_stones
+Concrete Floor Worn 02 — Dimitrios Savva
+https://polyhaven.com/a/concrete_floor_worn_02
+Weathered Brown Planks — Dimitrios Savva, Rico Cilliers
+https://polyhaven.com/a/weathered_brown_planks
+
+Three.js r188, sous licence MIT, voir three-license.txt.

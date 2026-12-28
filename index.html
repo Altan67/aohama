@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#122234">
+  <meta name="description" content="Montez dans la rame à Aohama, traversez la baie et descendez au port de Minami. Un voyage en 3D sur la côte japonaise. Une expérience web d’Altan Depeli.">
+  <title>Aohama — Altan Depeli</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+    <symbol id="back" viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></symbol>
+    <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM15.5 8.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></symbol>
+    <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m-6 0 6-6"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15L20 12z"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="3.3" d="M8 5v14m8-14v14"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/></symbol>
+    <symbol id="shrink" viewBox="0 0 24 24"><path d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5"/></symbol>
+    <symbol id="question" viewBox="0 0 24 24"><path d="M7.5 8a4.5 4.5 0 1 1 7 3.7C13 12.6 12 13 12 15"/><circle cx="12" cy="19.3" r=".61" fill="currentColor"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.3"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42m0-14.14-1.42 1.42m-11.3 11.3-1.42 1.42"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M20.9 14.2a9.1 9.1 0 0 1-11.2-11A9.1 9.1 0 1 0 20.9 14.2Z"/><path d="M17 3v5m-2.5-2.5h5"/></symbol>
+    <symbol id="cloud" viewBox="0 0 24 24"><path d="M5 15a4.2 4.2 0 0 1 .8-8.3 6.4 6.4 0 0 1 12.1 1.1 3.8 3.8 0 0 1 .9 7.5M9 14l-2 5m6-4-2 6m6-7-2 5"/></symbol>
+    <symbol id="photo" viewBox="0 0 24 24"><path d="M9 4h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3Z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="view" viewBox="0 0 24 24"><path d="M9 3H5a2 2 0 0 0-2 2v4m12-6h4a2 2 0 0 1 2 2v4M9 21H5a2 2 0 0 1-2-2v-4m12 6h4a2 2 0 0 0 2-2v-4"/><circle cx="12" cy="12" r="4"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="rail" viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="16" rx="4"/><path d="M4 12h16M4 6h16M12 6v6M8 18.5l-3 3m11-3 3 3M8 15h.5m7 0h.5"/></symbol>
+    <symbol id="skip-icon" viewBox="0 0 24 24"><path d="M5 5l11 7-11 7zM19 5v14"/></symbol>
+    <symbol id="mouse" viewBox="0 0 24 24"><rect x="5.2" y="2" width="13.6" height="20" rx="6.8"/><path d="M12 6v3"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14m0-14L5 19"/></symbol>
+  </svg>
+  <main>
+    <canvas id="scene" tabindex="0" aria-label="Le quai d’Aohama en 3D. Appuyez sur E pour monter, puis à nouveau pour demander la descente au prochain arrêt. Utilisez les flèches pour marcher et faites glisser la vue pour regarder autour de vous. Aide avec la touche point d’interrogation."></canvas>
+    <div id="loading" role="status">Arrivée à Aohama…</div>
+    <div id="fallback" hidden>
+      <img loading="lazy" src="/images/aohama.webp" width="1600" height="1000" alt="La rame verte d’Aohama au coucher du soleil.">
+      <p>La 3D est indisponible sur cet appareil. <a href="./">Réessayer</a></p>
+    </div>
+    <div class="hud">
+      <header>
+        <a class="glass link" href="https://altan-depeli-portfolio.netlify.app/v2/#projet-aohama" data-portfolio><svg aria-hidden="true"><use href="#back"/></svg>Portfolio</a>
+        <div class="tools interactive">
+          <button type="button" class="glass" id="audio" aria-label="Activer le son" title="Activer le son (M)"><svg><use href="#mute"/></svg></button>
+          <button type="button" class="glass" id="motion" aria-label="Mettre en pause" title="Mettre en pause (Espace)"><svg><use href="#pause"/></svg></button>
+          <button type="button" class="glass" id="fullscreen" aria-label="Plein écran" title="Plein écran (F)" hidden><svg><use href="#expand"/></svg></button>
+          <button type="button" class="glass" id="help" aria-label="Commandes" title="Commandes (?)" aria-haspopup="dialog"><svg><use href="#question"/></svg></button>
+        </div>
+      </header>
+      <div class="travel interactive">
+        <button id="travel" class="glass" type="button" aria-keyshortcuts="E">
+          <svg aria-hidden="true"><use href="#rail"/></svg><span>Monter à bord</span><kbd class="keyboard">E</kbd>
+        </button>
+        <button id="skip" aria-keyshortcuts="N" class="glass" type="button" aria-label="Avancer à l’approche de la gare" title="Avancer à l’approche de la gare (N)" hidden><svg aria-hidden="true"><use href="#skip-icon"/></svg></button>
+      </div>
+      <div class="signature">
+        <div id="service" hidden>Prochain arrêt</div>
+        <h1>Aohama<span lang="ja" aria-hidden="true">青<br>浜</span></h1>
+        <div class="line"><span class="time">18:42</span><i></i><span id="event">Ligne côtière</span></div>
+        <div id="track" hidden><div></div></div>
+      </div>
+      <div class="interactive">
+        <div class="hints"><span><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> Marcher</span><span><svg aria-hidden="true"><use href="#mouse"/></svg>Glisser pour regarder</span></div>
+        <div class="touch-tip">Glissez pour regarder autour de vous</div>
+        <div id="stick" aria-hidden="true"><span></span></div>
+        <div class="dock">
+          <div class="glass mode" role="group" aria-label="Ambiance">
+            <button type="button" id="day" title="Coucher du soleil (T)" aria-label="Coucher du soleil" aria-pressed="true"><svg><use href="#sun"/></svg></button>
+            <button type="button" id="night" title="Nuit et feux d’artifice (T)" aria-label="Nuit et feux d’artifice" aria-pressed="false"><svg><use href="#moon"/></svg></button>
+          </div>
+          <button type="button" class="glass" id="rain" aria-pressed="false" aria-label="Pluie" title="Pluie (G)"><svg><use href="#cloud"/></svg></button>
+          <button type="button" class="glass" id="angle" aria-label="Changer de point de vue" title="Changer de point de vue (V)"><svg><use href="#view"/></svg><span>Le quai</span><svg class="chevron"><use href="#chevron"/></svg></button>
+          <button type="button" class="glass" id="capture" aria-label="Enregistrer une photo" title="Enregistrer une photo (P)"><svg><use href="#photo"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div id="toast" role="status"></div>
+    <noscript>Activez JavaScript pour explorer la gare. <a href="/images/aohama.webp">Voir une capture</a></noscript>
+  </main>
+  <dialog aria-labelledby="help-title">
+    <div class="heading"><h2 id="help-title">Commandes</h2><button id="close" type="button" aria-label="Fermer"><svg><use href="#close"/></svg></button></div>
+    <button type="button" id="boarding" aria-keyshortcuts="B"><svg aria-hidden="true"><use href="#play"/></svg>Revoir l’arrêt du train <kbd class="keyboard">B</kbd></button>
+    <p class="instructions">Traversez une porte ouverte ou choisissez <b>Monter à bord</b> pour rejoindre la file. À bord, demandez la descente à l’avance ou marchez vers une porte à l’arrêt. Le bouton <svg aria-label="Avancer"><use href="#skip-icon"/></svg> permet de passer directement à l’approche de la gare.</p>
+    <dl>
+      <div class="keyboard"><dt>Monter / descendre</dt><dd>E</dd></div>
+      <div class="touch"><dt>Monter / descendre</dt><dd>Bouton du train</dd></div>
+      <div class="keyboard"><dt>Avancer pendant le trajet</dt><dd>N</dd></div>
+      <div class="keyboard"><dt>Marcher</dt><dd>ZQSD, WASD ou flèches</dd></div>
+      <div class="keyboard"><dt>Regarder</dt><dd>Glisser ou I J K L</dd></div>
+      <div class="keyboard"><dt>Courir / s’accroupir</dt><dd>Maj / C</dd></div>
+      <div class="keyboard"><dt>Zoomer</dt><dd>Molette ou + / −</dd></div>
+      <div class="touch"><dt>Marcher</dt><dd>Joystick à gauche</dd></div>
+      <div class="touch"><dt>Regarder / zoomer</dt><dd>Glisser / pincer</dd></div>
+      <div><dt>Changer d’heure</dt><dd><span class="keyboard">T</span><span class="touch">Soleil ou lune</span></dd></div>
+      <div><dt>Activer la pluie</dt><dd><span class="keyboard">G</span><span class="touch">Nuage</span></dd></div>
+      <div><dt>Changer de vue</dt><dd><span class="keyboard">V</span><span class="touch">Viseur</span></dd></div>
+      <div class="keyboard"><dt>Son / pause</dt><dd>M / Espace</dd></div>
+      <div><dt>Masquer les commandes</dt><dd><span class="keyboard">H</span><span class="touch">Double appui</span></dd></div>
+      <div><dt>Enregistrer une photo</dt><dd><span class="keyboard">P</span><span class="touch">Appareil photo</span></dd></div>
+    </dl>
+    <div class="actions"><button type="button" id="reset">Revenir au départ</button><button type="button" id="resume">Explorer</button></div>
+  </dialog>
+</body>
+</html>
