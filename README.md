@@ -1,10 +1,10 @@
 # Aohama — Deux gares en WebGL
 
-[![Tests](https://github.com/skrt67/aohama/actions/workflows/tests.yml/badge.svg)](https://github.com/skrt67/aohama/actions/workflows/tests.yml) · **[Essayer en ligne](https://altan-depeli-portfolio.netlify.app/aohama/)** · [Portfolio](https://altan-depeli-portfolio.netlify.app/v2/#projet-aohama)
+[![Tests](https://github.com/Altan67/aohama/actions/workflows/tests.yml/badge.svg)](https://github.com/Altan67/aohama/actions/workflows/tests.yml) · **[Essayer en ligne](https://altan-depeli-portfolio.netlify.app/aohama/)** · [Portfolio](https://altan-depeli-portfolio.netlify.app/v2/#projet-aohama)
 
 **Monter, voyager, descendre.** Le [cycle du train](journey.js), les [déplacements à pied](walk.js) et les [flux des passagers](commute.js) partagent l’état des portes. Les [tests](tests/) exercent la logique du trajet indépendamment du rendu Three.js. Projet personnel d’Altan Depeli, réalisé avec l’assistance de l’IA.
 
-![Le quai de la gare d’Aohama au coucher du soleil](https://raw.githubusercontent.com/skrt67/aohama/main/images/aohama.webp)
+![Le quai de la gare d’Aohama au coucher du soleil](https://raw.githubusercontent.com/Altan67/aohama/main/images/aohama.webp)
 
 Un voyage entre deux gares imaginaires de la côte japonaise, au coucher du soleil et pendant les feux d’artifice. L’idée de parcourir un quai en vue subjective vient de [Tokyo Platform de Norio](https://norio.github.io/tokyo-platform/). Le décor, le train, les panneaux et les variations de lumière sont propres à Aohama. L’expérience utilise Three.js r188, fourni avec sa [licence MIT](three-license.txt). Aucun fichier de la gare de Kōenji n’est nécessaire.
 
