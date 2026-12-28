@@ -82,17 +82,28 @@ function volcano(b) {
         s = Math.sin(a);
       const r = 1.4 + 141 * v ** 1.23,
         t = Math.max(0, r - 7.5) / 134.9;
-      const cut = noise(c * 4 + v * 1.6, s * 4) * 0.047 + v * 0.035 * noise(c * 9 + v * 4, s * 9 + v * 3);
+      // Wide outcrops interrupt the radial drainage. Cut tributaries where
+      // pairs of spurs meet, with a shallower fan of debris at the foot.
+      const shoulder = noise(c * 3.2 + v * 2.4, s * 3.2 + v);
+      const cut = shoulder * 0.089 + (v + 0.2) * 0.094 * noise(c * 9 + v * 4, s * 9 + v * 3);
       const across = 13 * Math.cos(a + cut),
         along = 13 * Math.sin(a + cut);
       const folds = strata(across, along + 1.45 * v);
       const spurs = Math.abs(strata(across * 2 + v * 2, along * 2));
       const rim = 1 - ease((r - 1.4) / 4.2);
       const slope = (summit.y - 0.4) * Math.max(0, 1 - t) ** 1.955;
-      const offset = Math.sin(Math.PI * t ** 0.82) * (folds * 5.36 + spurs * 6.8 - 2.9);
+      const channel = Math.exp(-7 * spurs) * ease((r - 6) / 11);
+      const offset =
+        Math.sin(Math.PI * t ** 0.74) * (shoulder * 5.6 + folds * 6.2 + spurs * 5.2 - 1.3 - 4.1 * channel);
       const crags = strata(21 * c + v * 22, 21 * s + v * 2);
       const y =
-        slope + offset + crags * (1.12 - 0.49 * v) + folds * 0.98 - rim * 4.9 - 10 * ease((v - 0.81) / 0.19);
+        slope +
+        offset +
+        crags * (0.82 + 0.42 * Math.sin(Math.PI * v)) +
+        folds * 0.84 +
+        shoulder * (1.03 + 1.62 * ease(t * 9)) * (1 - v) -
+        rim * 4.9 -
+        10 * ease((v - 0.81) / 0.19);
       return [summit.x + c * r, y, summit.z + s * r, folds * 0.72 + spurs * 0.63 + crags * 0.24];
     },
     true,

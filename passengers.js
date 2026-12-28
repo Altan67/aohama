@@ -2,6 +2,7 @@ import * as T from './three.js';
 import { travellers, crowdAt } from './commute.js';
 import { costume, equipment } from './tailor.js';
 import { clamp } from './walk.js';
+import { glazingLight } from './materials.js';
 
 const { cos, sin, PI, hypot } = Math;
 const rotation = new T.Matrix4(),
@@ -172,7 +173,8 @@ const fragmentShader = `
   varying vec3 world,norm,rest;
   uniform vec3 sun;
   uniform sampler2D shade,noiseMap;
-  uniform float night,rain,mapPixel,bore;
+  uniform float night,rain,mapPixel,bore,trainZ;
+  ${glazingLight}
   uniform mat4 lightVP;
   float lamp(vec3 offset){return 1./(1.+dot(offset,offset));}
   float visibility(vec3 n){
@@ -199,14 +201,18 @@ const fragmentShader = `
     float vending=min(abs(world.z-1.3),min(abs(world.z+10.),abs(world.z-14.)));
     float neon=lamp(vec3((world.x-3.62)*2.1,world.y-1.29,vending*1.67));
     float diffuse=max(0.,dot(n,sun));
-    float windowLine=abs(mod(world.z-(world.x+3.06)*sun.z/sun.x+.805,1.61)-.805);
-    vec3 key=vec3(1.13,.81,.506)*diffuse*sunlit*mix(1.,.12+.413*smoothstep(.05,.178,windowLine),inside);
+    float lightMask=mix(1.,.094+.91*sunlightThroughWindow(world),inside);
+    sunlit*=lightMask;
+    vec3 key=vec3(1.28,.738,.393)*diffuse*sunlit;
     vec3 sky=mix(vec3(.382,.406,.444),vec3(.132,.172,.252),night);
     vec3 fill=sky*(.968+.42*n.y)*(1.-rain*.149)*(1.-.78*bore);
     vec3 local=vec3(.998,.864,.68)*min(1.16,tubes)*(.19+.403*night+.11*rain);
     local+=neon*vec3(.53,.71,.887)*(.33+.56*night)*(.57+.43*n.x);
-    local=mix(local,vec3(.59,.636,.623),inside);
+    float sideLight=(1.-night)*(1.-bore)*(.96-.72*rain);
+    float windowFill=smoothstep(-.8,.9,-n.x)*sideLight;
+    local=mix(local,vec3(.437,.497,.518)+vec3(.36,.148,.037)*windowFill,inside);
     vec3 light=fill+local*(.855+.42*n.y-.119*n.z)+key;
+    if(bore>.001)light+=tunnelLight(world)*bore*(.18+.41*abs(n.x));
     light+=vec3(.11,.081,.064)*max(0.,-n.y);
     int m=int(tint.w+.5);
     float rim=pow(1.-clamp(-dot(n,ray),0.,1.),3.);
@@ -218,6 +224,8 @@ const fragmentShader = `
       base*=.926+.147*tex.b+.093*(tex.r-.5);
       base+=rim*.047;
     }else if(m==1){
+      float scatter=max(0.,dot(n,sun)*.65+.35)-diffuse;
+      light+=vec3(.47,.149,.061)*scatter*sunlit;
       light=mix(light,vec3(.84,.561,.432),.113);
       base*=.97+.052*tex.r;
     }else if(m==2){
@@ -228,7 +236,10 @@ const fragmentShader = `
       base+=vec3(.69,.718,.746)*pow(max(dot(n,normalize(sun-ray)),0.),27.)*(m==4?.71:.21);
     }else if(m==5)light=vec3(1.);
     vec3 rgb=base*light*(.67+.33*smoothstep(0.,.42,world.y));
-    rgb+=rim*(vec3(.028,.041,.067)+sunlit*vec3(.385,.253,.153)*max(0.,dot(n,sun)));
+    float edge=max(0.,dot(n,sun));
+    vec3 rimLight=vec3(.023,.037,.059)+sunlit*vec3(.52,.318,.142)*edge;
+    rimLight+=vec3(1.,.657,.351)*(.092*windowFill+.126*night*min(tubes,1.)*max(0.,n.y));
+    rgb+=rim*rimLight*(m==2?1.39:1.);
     float haze=1.-exp(-d*(mix(.0092,.0057,night)+rain*.0152));
     vec3 fog=mix(vec3(.743,.737,.739),vec3(.136,.172,.287),night);
     rgb=mix(rgb,mix(fog,fog*.79,rain),haze*.924);
@@ -310,7 +321,7 @@ export function crowd(u, scene, casters, standing, platform, saloon) {
         footsteps.push({ x: p.x, z: p.z, step: Math.floor(p.phase + 0.45), id: person.seed });
       }
       const distance = hypot(p.x - view.x, p.z - view.z);
-      caster.visible = !p.train;
+      caster.visible = !p.train || (u.inside.value > .5 && distance > .23 && distance < 15);
       glass.visible = !p.train;
       water.visible = distance < 29;
       // A passer-by can cross the camera if the visitor stops in a doorway.

@@ -528,7 +528,7 @@ export function sailboats() {
     line([0.518, 0.781, -1.29], [0.518, 0.781, 1.29], 0.017, 0x514f4d);
     line([0.2, 0.45, 1.51], [0.2, 0.72, 1.51], 0.037);
     b.rod(pos(0.2, 0.72, 1.51), pos(0.2, 0.819, 1.51), 0.056, 0xffddaa, 7, 1.83);
-    boats.push({ x, z, heading, geometry: b });
+    boats.push({ x, z, heading, scale: r, geometry: b });
   }
   return boats;
 }

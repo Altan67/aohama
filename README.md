@@ -36,6 +36,20 @@ La visite commence avec le freinage du train. Le mode de réduction des animatio
 - P enregistre la vue sans interface en PNG. H ou deux appuis rapides masquent et réaffichent les commandes.
 - M active le son de la baie, de la rame, des pas et de la pluie. Espace suspend le temps. En mode de réduction des animations, le bouton de lecture lance la scène.
 
+## Lumière et matières
+
+<p>
+  <a href="https://altan-depeli-portfolio.netlify.app/aohama/?vue=baie"><img width="49%" src="https://raw.githubusercontent.com/Altan67/aohama/main/images/aohama-baie.webp" alt="La baie au coucher du soleil, vue depuis le quai"></a>
+  <a href="https://altan-depeli-portfolio.netlify.app/aohama/?vue=gare&amp;heure=nuit&amp;meteo=pluie"><img width="49%" src="https://raw.githubusercontent.com/Altan67/aohama/main/images/aohama-pluie.webp" alt="Les reflets des enseignes sur les dalles mouillées de la gare"></a>
+</p>
+
+- Dans [la baie](https://altan-depeli-portfolio.netlify.app/aohama/?vue=baie), le bateau de pêche et les quatre voiliers suivent les mêmes vagues que la surface de l’eau. Les hauteurs à la proue, à la poupe et sur les côtés déterminent le tangage et le roulis. La carte du rivage guide l’écume autour des rochers.
+- Dans [la rame](https://altan-depeli-portfolio.netlify.app/aohama/?vue=rame), les ombres suivent le train. Les ouvertures des fenêtres découpent les rayons qui éclairent les vêtements et les sièges. Les reflets des tubes du plafond glissent sur les barres en métal poli.
+- Depuis [la fenêtre sous la pluie](https://altan-depeli-portfolio.netlify.app/aohama/?vue=fenetre&meteo=pluie), les gouttes déforment le paysage et le reflet intérieur. La profondeur de la scène empêche la réfraction de déformer les voyageurs placés devant la vitre.
+- Sur [le quai de nuit](https://altan-depeli-portfolio.netlify.app/aohama/?heure=nuit&meteo=pluie), les phares éclairent la pluie. Les flaques reflètent les panneaux avec une netteté qui varie selon la rugosité des dalles.
+
+Sur ordinateur, si la carte graphique accepte les textures de rendu à virgule flottante avec anticrénelage, le moteur conserve les intensités lumineuses au-delà du blanc jusqu’à la dernière passe. Il diffuse les hautes lumières à quatre résolutions avant de comprimer les valeurs pour l’écran. Sur écran tactile, il utilise trois résolutions et conserve les reflets des gouttes sans calculer la réfraction du paysage ni les rayons volumétriques du soleil.
+
 ## Sources
 
 `app.js` relie les commandes, la caméra et l’export. `walk.js` calcule le trajet et les collisions en mètres. `station.js`, `seaside.js` et `train.js` décrivent les formes assemblées par `geometry.js`. `scene.js` gère les ombres, les reflets du quai dans les vitres, du train sur les dalles et des voiliers sur la baie, ainsi que les oiseaux et les particules des feux. Le module `materials.js` décrit les surfaces et les vitres. Le module `optics.js` traite les ombres de contact, les halos lumineux et le faisceau du phare. Les ombres indirectes sont calculées à résolution réduite puis filtrées en fonction de la profondeur. Le module `weather.js` dessine les gouttes et partage les limites du toit avec `sound.js`. Les sons sont synthétisés localement à la demande. Les pas des voyageurs sont répartis à gauche et à droite selon la position du visiteur.

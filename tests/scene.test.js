@@ -7,6 +7,7 @@ import { station } from '../station.js';
 import { shelter, downpour } from '../weather.js';
 import { Vector3 } from '../three.js';
 import { train, wiperRig, wipe } from '../train.js';
+import { waveHeight, waterline } from '../atmosphere.js';
 
 for (const create of [seaside, station, train]) {
   test('Géométrie valide et indexée pour ' + create.name, () => {
@@ -48,10 +49,21 @@ test('Les parties mobiles ont des vitres et des portillons de chaque côté de c
 test('Les quatre voiliers pivotent autour de leur propre ligne de flottaison', () => {
   const fleet = sailboats();
   assert.equal(fleet.length, 4);
-  for (const { geometry } of fleet) {
+  for (const { geometry, x, z, scale, heading } of fleet) {
     assert.ok(geometry.pos.every(Number.isFinite));
     const heights = geometry.pos.filter((v, j) => j % 3 === 1);
     assert.ok(Math.min(...heights) < 0 && Math.max(...heights) > 0);
+    // Sample a minute of swell. The water at midships must stay between
+    // the keel and the deck relative to the moving hull.
+    const samples = Array.from({ length: 720 }, (_, i) => {
+      const time = i / 12;
+      const pose = waterline(x, z, heading, scale * 2.39, scale * 0.59, time);
+      const level = waveHeight(x, z, time) - pose.height;
+      assert.ok(level > -0.24 * scale && level < 0.135 * scale);
+      assert.ok(Math.abs(pose.pitch) < 0.1 && Math.abs(pose.roll) < 0.1);
+      return pose.height;
+    });
+    assert.ok(Math.min(...samples) < -0.04 && Math.max(...samples) > 0.04);
   }
 });
 

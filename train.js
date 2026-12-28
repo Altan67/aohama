@@ -232,6 +232,7 @@ function cabin(b, panes, head, k, glow, connection = false) {
 function cabinInterior(b, z) {
   const box = b.box.bind(b),
     bar = b.rod.bind(b);
+  const rail = (from, to, radius) => bar(from, to, radius, silver, 10, 0, radius, 31, true);
   box(x, 0.081, z, 2.75, 0.119, L, 0x73746e, 0.26, 20);
   box(x, 2.365, z, 2.754, 0.068, L - 0.05, 0xd5cfb9, 0.59);
   // Flush access hatches, recessed ventilation grilles and light housings.
@@ -263,7 +264,7 @@ function cabinInterior(b, z) {
       }
     }
     box(x + k * 0.73, 2.302, z, 0.109, 0.044, L - 1.11, 0xffedc7, 1.12);
-    bar([x + k * 0.827, 2.102, z - 7.11], [x + k * 0.827, 2.102, z + 7.11], 0.024, silver);
+    rail([x + k * 0.827, 2.102, z - 7.11], [x + k * 0.827, 2.102, z + 7.11], 0.024);
     for (let i = 0; i < 7; i++) {
       const q = z + (i - 3) * 2.086;
       const door = i % 3 === 0;
@@ -321,11 +322,17 @@ function cabinInterior(b, z) {
       for (const d of [-1, 1]) {
         const end = zz + d * 2.296;
         box(x + k * 1.04, 0.78, end, 0.542, 1.203, 0.048, 0xc0c3b4, 0.39);
-        bar([x + k * 0.769, 0.509, end], [x + k * 0.769, 1.472, end], 0.022, silver, 7, 0.363);
-        bar([x + k * 0.769, 1.472, end], [x + k * 1.31, 1.472, end], 0.022, silver, 7, 0.363);
+        rail([x + k * 0.769, 0.509, end], [x + k * 0.769, 1.472, end], 0.022);
+        rail([x + k * 0.769, 1.472, end], [x + k * 1.31, 1.472, end], 0.022);
       }
-      for (let i = -1; i <= 1; i++)
-        bar([x + k * 0.75, 0.18, zz + i * 2.15], [x + k * 0.75, 2.36, zz + i * 2.15], 0.024, silver, 6, 0.34);
+      for (let i = -1; i <= 1; i++) {
+        const post = zz + i * 2.15;
+        const px = x + k * .75;
+        rail([px, .18, post], [px, 2.36, post], .024);
+        for (const y of [.15, 2.312]) {
+          bar([px, y, post], [px, y + .044, post], .048, iron, 10, .085, .046, 6);
+        }
+      }
     }
   }
 }

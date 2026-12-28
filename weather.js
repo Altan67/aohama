@@ -42,11 +42,13 @@ export function downpour(uniforms, mobile) {
     depthWrite: false,
     forceSinglePass: true,
     vertexShader: `
-    uniform float time,rain,trainZ,trainLength,bore;
+    uniform float time,rain,trainZ,trainLength,bore,night;
     uniform vec3 resolution;
     varying vec2 edge;
     varying float alpha;
+    varying float lit;
     void main(){
+      lit=0.;
       bool eaves=position.z<0.;
       float seed=eaves?-position.z-1.:position.z;
       float v=5.8+seed*3.35;
@@ -84,8 +86,13 @@ export function downpour(uniforms, mobile) {
       float speed=.014+.01*fract(seed*865.3);
       float rim=1.-smoothstep(12.,29.,d);
       float variation=.4+.6*fract(position.y*134.19);
-      float lamp=1./(1.+abs(xz.y-trainZ)*.62+abs(xz.x+1.67));
-      alpha=rain*(1.-bore)*rim*variation*(eaves?.427:.243+lamp*.58)*smoothstep(.41,2.,d);
+      float ahead=xz.y-trainZ-.202;
+      vec2 axis=vec2(abs(xz.x+1.67)-1.04,y-.698+ahead*.042);
+      float width=.174+.121*max(ahead,0.);
+      float beam=exp(-dot(axis,axis)/(width*width))*smoothstep(.0,.63,ahead)*(1.-smoothstep(3.,16.,ahead));
+      float lamp=1./(1.+abs(ahead)*.62+abs(xz.x+1.67));
+      lit=clamp(beam+night*(eaves?.26:.48*lamp),0.,1.);
+      alpha=rain*(1.-bore)*rim*variation*(eaves?.447:.31+lamp*.28+.73*beam)*smoothstep(.41,2.,d);
       vec3 delta=vec3(-wind.x,v,-wind.y)*speed;
       vec4 mv=viewMatrix*vec4(p+delta*uv.y,1.);
       edge=uv;
@@ -96,9 +103,11 @@ export function downpour(uniforms, mobile) {
       uniform float night;
       varying vec2 edge;
       varying float alpha;
+      varying float lit;
       void main(){
         float opacity=(1.-abs(edge.x))*(1.-edge.y*.824);
-        gl_FragColor=vec4(mix(vec3(.864,.933,.969),vec3(.596,.762,.94),night),opacity*alpha);
+        vec3 base=mix(vec3(.864,.933,.969),vec3(.596,.762,.94),night);
+        gl_FragColor=vec4(mix(base,vec3(1.61,1.16,.684),lit),opacity*alpha);
       }`,
   });
   const drops = new T.Mesh(geo, mat);

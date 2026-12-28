@@ -127,7 +127,7 @@ export class Batch {
     );
   }
   // An oriented cylinder also describes the sloping roof braces and power lines.
-  rod(p, q, r, color, n = 6, light = 0, r2 = r, surface = 0) {
+  rod(p, q, r, color, n = 6, light = 0, r2 = r, surface = 0, smooth = false) {
     const start = new Vector3(...p),
       end = new Vector3(...q);
     const v = end.clone().sub(start).normalize();
@@ -147,6 +147,18 @@ export class Batch {
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
       this.face([from[i], from[j], to[j], to[i]], color, light, surface);
+      // Interpolate around the barrel only. End caps keep flat normals.
+      if (smooth) {
+        const offset = this.norms.length - 12;
+        const radial = new Vector3();
+        for (const [k, index] of [i, j, j, i].entries()) {
+          radial
+            .fromArray(from[index])
+            .sub(start)
+            .normalize()
+            .toArray(this.norms, offset + 3 * k);
+        }
+      }
     }
     if (n > 4) {
       this.face(from.reverse(), color, light, surface);

@@ -5,6 +5,7 @@ import { inlet, course, fishingBoat } from './inlet.js';
 import { crowd } from './passengers.js';
 import { downpour } from './weather.js';
 import { optics } from './optics.js';
+import { waterline } from './atmosphere.js';
 import { materials, sunDirection } from './materials.js';
 import { seaside, sailboats } from './seaside.js';
 import { station } from './station.js';
@@ -45,18 +46,37 @@ function lights(uniforms, fireworks = false) {
         attribute vec3 paint,velocity;
         attribute vec4 sizes;
         varying vec3 tint;
+        #ifdef FESTIVAL
+          varying vec4 trail;
+        #endif
         void main(){
           vec3 center=position;
           float size=sizes.x;
           tint=paint*sizes.y;
           #ifdef FESTIVAL
             float t=mod(time+sizes.z,5.7)-sizes.w;
-            float age=min(3.,t);
+            float age=clamp(t,0.,4.);
             float scale=(1.-exp(-1.6*age))*.83;
             center+=velocity*scale;
             center.y-=age*age*1.77;
-            tint*=night*smoothstep(.0,.08,t)*(1.-smoothstep(1.05,2.7,t));
-            size*=1.-.39*scale;
+            center.x+=.487*age*age;
+            float fade=smoothstep(.0,.08,t)*(1.-smoothstep(1.05,2.7,t));
+            if(size>4.){
+              // The smoke drifts on the crosswind after the sparks fall.
+              center=position+vec3(.817,.48,-.193)*age;
+              size*=.4+.84*scale+.079*age;
+              tint*=night*(fade+.227*exp(-age*.91));
+              trail=vec4(0.,0.,age,-1.);
+            }else{
+              vec3 tangent=velocity*(1.328*exp(-1.6*age))+vec3(.974*age,-3.54*age,0.);
+              vec2 v=(mat3(viewMatrix)*tangent).xy*vec2(1.,-1.);
+              float speed=length(v);
+              float flicker=.84+.16*cos(47.*age+velocity.x*7.9);
+              tint*=night*fade*mix(1.,flicker,smoothstep(.31,1.3,age));
+              tint=mix(tint,tint*vec3(1.14,.781,.478),smoothstep(.668,2.1,age));
+              size=size*(1.-.42*scale)+speed*.031;
+              trail=vec4(v/max(.001,speed),age,min(2.8,.21*speed));
+            }
           #else
             tint*=.24+.76*night;
           #endif
@@ -66,8 +86,26 @@ function lights(uniforms, fireworks = false) {
         }`,
       fragmentShader: `
         varying vec3 tint;
+        #ifdef FESTIVAL
+          uniform sampler2D noiseMap;
+          varying vec4 trail;
+        #endif
         void main(){
           vec2 uv=gl_PointCoord*2.-1.;
+          #ifdef FESTIVAL
+            if(trail.w<0.){
+              float age=trail.z;
+              vec2 st=uv*vec2(.157,.213)+age*vec2(.039,.017)+tint.xy*.31;
+              float smoke=texture2D(noiseMap,st).g+.377*texture2D(noiseMap,st*3.).b;
+              float cloud=smoothstep(.514,.89,smoke)*(1.-smoothstep(.1,.98,length(uv)));
+              float flare=exp(-dot(uv,uv)*11.)*exp(-age*1.61);
+              gl_FragColor=vec4(tint*(.531*cloud+1.79*flare),1.);
+              return;
+            }
+            vec2 dir=trail.xy;
+            vec2 streak=vec2(dot(dir,uv),dot(vec2(-dir.y,dir.x),uv));
+            if(dot(dir,dir)>.5)uv=streak*vec2(.72,1.29+trail.w*.57);
+          #endif
           float v=max(0.,1.-length(uv));
           gl_FragColor=vec4(tint*(v*v*v+.23*pow(v,15.)),1.);
         }`,
@@ -105,7 +143,7 @@ function festival(u) {
           z,
           j === 0 ? 0.752 : 0.49,
           color,
-          j === 0 ? 2.45 : 0.985 - j * 0.132,
+          j === 0 ? 2.84 : 1.14 - j * 0.151,
           offset,
           velocity,
           j * 0.041,
@@ -269,8 +307,11 @@ export async function makeScene(canvas) {
       }),
     ),
   );
-  const { u, solid, sky, sea, stationSurface, reflectedSurface, body, glass } = materials(textures, shadow);
-  const lens = optics(renderer, camera, mobile, u);
+  const { u, solid, sky, sea, stationSurface, reflectedSurface, body, glass, refraction } = materials(
+    textures,
+    shadow,
+  );
+  const lens = optics(renderer, camera, mobile, u, refraction);
   u.height = { value: 1 };
   const bg = new T.Mesh(new T.PlaneGeometry(2, 2), sky);
   bg.frustumCulled = false;
@@ -285,8 +326,7 @@ export async function makeScene(canvas) {
   lightCamera.position.copy(sunDirection).multiplyScalar(82);
   lightCamera.position.y += 1;
   lightCamera.lookAt(0, 1, 0);
-  lightCamera.updateMatrixWorld();
-  u.lightVP.value.multiplyMatrices(lightCamera.projectionMatrix, lightCamera.matrixWorldInverse);
+  const lightOrigin = lightCamera.position.z;
   const depth = new T.MeshDepthMaterial({ side: T.DoubleSide });
   const casters = new T.Scene();
   const lamps = lights(u);
@@ -340,6 +380,7 @@ export async function makeScene(canvas) {
   train(shell, headlights.add, windows, leaves);
   const cars = shell.mesh(body);
   const glazing = windows.mesh(glass);
+  glazing.layers.enable(1);
   cars.add(glazing);
   const blades = wiperRig(body);
   cars.add(...blades);
@@ -376,24 +417,29 @@ export async function makeScene(canvas) {
   );
   const shadowPort = new T.Mesh(arcade.geometry, depth);
   casters.add(shadowPort);
-  // Pivot each boat about its own waterline. The two cameras see the
-  // same rigid motion, with different phases for distant moorings.
-  const boats = sailboats().map(({ x, z, heading, geometry }) => {
+  function floatBoat(mesh, copy, x, z, yaw, halfLength, halfBeam, time, trim = 0) {
+    const { height, pitch, roll } = waterline(x, z, yaw, halfLength, halfBeam, time);
+    mesh.position.set(x, datum + height, z);
+    mesh.rotation.set(trim + pitch, yaw, roll, 'YXZ');
+    copy.position.copy(mesh.position);
+    copy.quaternion.copy(mesh.quaternion);
+  }
+  const moorings = new T.Matrix4();
+  u.moorings = { value: moorings };
+  const boats = sailboats().map(({ x, z, heading, geometry, scale }, i) => {
     const mesh = geometry.mesh(solid),
       copy = mesh.clone();
     scene.add(mesh);
     reflected.add(copy);
+    const column = i * 4;
+    moorings.elements[column] = x;
+    moorings.elements[column + 1] = z;
+    moorings.elements[column + 3] = scale;
     return (time) => {
       const phase = time * 1.35 + 0.32 * x + 0.62 * z;
-      mesh.position.set(x, -4.6 + 0.062 * Math.sin(phase), z);
-      mesh.rotation.set(
-        0.016 * Math.cos(phase),
-        heading + 0.033 * Math.sin(0.28 * phase),
-        0.045 * Math.sin(0.86 * phase),
-        'YXZ',
-      );
-      copy.position.copy(mesh.position);
-      copy.quaternion.copy(mesh.quaternion);
+      const yaw = heading + 0.033 * Math.sin(0.28 * phase);
+      moorings.elements[column + 2] = yaw;
+      floatBoat(mesh, copy, x, z, yaw, scale * 2.39, scale * 0.59, time);
     };
   });
   const trawler = build(fishingBoat, lamps);
@@ -402,10 +448,7 @@ export async function makeScene(canvas) {
   boats.push((time) => {
     const { x, z, angle, yaw } = course(time);
     u.launch.value.set(x, z, angle);
-    trawler.position.set(x, datum + 0.062 * Math.sin(time * 1.68), z);
-    trawler.rotation.set(-0.024 + 0.018 * Math.sin(time * 1.3), yaw, 0.032 * Math.sin(time * 2.15), 'YXZ');
-    double.position.copy(trawler.position);
-    double.quaternion.copy(trawler.quaternion);
+    floatBoat(trawler, double, x, z, yaw, 2.93, 0.882, time, -0.024);
   });
   const target = new T.WebGLRenderTarget(1, 1);
   u.reflection = { value: target.texture };
@@ -431,6 +474,7 @@ export async function makeScene(canvas) {
       caster = new T.Mesh(mesh.geometry, depth),
       copy = new T.Mesh(mesh.geometry, reflectedSurface);
     const pane = panes.mesh(glass);
+    pane.layers.enable(1);
     mesh.add(pane);
     copy.add(new T.Mesh(pane.geometry, reflectedSurface));
     cars.add(mesh);
@@ -464,7 +508,7 @@ export async function makeScene(canvas) {
   const people = crowd(u, scene, casters, standing, platform, saloon);
   const drops = downpour(u, mobile);
   scene.add(drops);
-  let oldShadow, oldReflection, oldWater;
+  let oldShadow, oldReflection, oldWater, oldAboard;
   let oldZ = null,
     oldSlide = null;
   let previousPose = [],
@@ -472,6 +516,7 @@ export async function makeScene(canvas) {
     previousTrain,
     previousOpening,
     previousWave;
+  const ratioMirror = mobile ? 0.26 : 0.4;
   function resize(scale = 1) {
     previousPose = [];
     const width = canvas.clientWidth,
@@ -483,10 +528,7 @@ export async function makeScene(canvas) {
     u.height.value = canvas.height;
     u.resolution.value.set(canvas.width, canvas.height, 0);
     target.setSize(Math.ceil(canvas.width * 0.45), Math.ceil(canvas.height * 0.45));
-    const ratioMirror = mobile ? 0.26 : 0.4;
-    street.setSize(Math.ceil(canvas.width * ratioMirror), Math.ceil(canvas.height * ratioMirror));
-    puddle.setSize(street.width, street.height);
-    forward.setSize(Math.ceil(street.width * 0.79), Math.ceil(street.height * 0.79));
+    puddle.setSize(Math.ceil(canvas.width * ratioMirror), Math.ceil(canvas.height * ratioMirror));
     lens.resize(canvas.width, canvas.height);
   }
   resize();
@@ -528,6 +570,7 @@ export async function makeScene(canvas) {
     const turn = phase(time);
     const origin = turn < 2.1 || turn >= 41 ? 1 - local : local;
     u.carSigns.value = origin ? textures.minami : textures.signs;
+    const changeMirrors = !previousPose.length || Boolean(u.inside.value) !== aboard;
     u.inside.value = aboard ? 1 : 0;
     u.speed.value = speed / 15;
     u.swing.value = still ? 0 : strap(time);
@@ -581,20 +624,26 @@ export async function makeScene(canvas) {
       }
     const motion = Math.floor(time * (mobile ? 14 : 24));
     if (
-      Math.abs(view.z) < 79 &&
+      bore < 0.995 &&
       night < 0.995 &&
       rain < 0.995 &&
-      (oldZ !== z || oldSlide !== slide || oldShadow !== motion)
+      (oldZ !== z || oldSlide !== slide || oldShadow !== motion || oldAboard !== aboard)
     ) {
       oldShadow = motion;
+      oldAboard = aboard;
       oldSlide = slide;
+      // Move the shadow frustum with the carriage, not with the head of
+      // the visitor. The projected texels stay fixed on moving handrails.
+      lightCamera.position.z = lightOrigin + (aboard ? z - trainLength * 0.5 : 0);
+      lightCamera.updateMatrixWorld();
+      u.lightVP.value.multiplyMatrices(lightCamera.projectionMatrix, lightCamera.matrixWorldInverse);
       renderer.setRenderTarget(shadow);
       renderer.render(casters, lightCamera);
       renderer.setRenderTarget(null);
       oldZ = z;
     }
     // The water shader still animates its surface every frame.
-    const pose = [eye.x, eye.z, camera.position.y, view.pitch, view.yaw, camera.fov, night, rain];
+    const pose = [eye.x, eye.z, camera.position.y, view.pitch, view.yaw, camera.fov, night, rain, aboard];
     const moved = pose.some((v, i) => v !== previousPose[i]);
     previousPose = pose;
     const drift = Math.floor(time);
@@ -631,6 +680,14 @@ export async function makeScene(canvas) {
     // are invalidated together as a passing train moves the shadows.
     // No floor can be seen through the closed, sea-facing side of the car.
     const facingSea = aboard && eye.focus > 0.5 && Math.sin(view.yaw) > 0.84 && camera.aspect < 1.98;
+    // At the window the reflected interior can fill the whole viewport.
+    // Reuse the two side targets instead of allocating more full-size ones.
+    if (changeMirrors) {
+      const scale = aboard ? (mobile ? 0.47 : 0.74) : ratioMirror;
+      street.setSize(Math.ceil(canvas.width * scale), Math.ceil(canvas.height * scale));
+      const frontScale = aboard ? scale : scale * 0.79;
+      forward.setSize(Math.ceil(canvas.width * frontScale), Math.ceil(canvas.height * frontScale));
+    }
     if (platformChanged && !facingSea && Math.abs(view.z) < 79) {
       mirror.position.y = -camera.position.y;
       reflectedCars.position.z = z;

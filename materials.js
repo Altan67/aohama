@@ -2,6 +2,7 @@ import { common, skyFragment, terrain, seaVertex, seaFragment } from './atmosphe
 import { groveMap } from './grove.js';
 import * as T from './three.js';
 import { random } from './geometry.js';
+import { carPitch, doorCentres, routeLength } from './walk.js';
 
 // The red channel is white noise. G and B store seamless filtered turbulence,
 // so the mobile shaders only have to look it up, even for the clouds.
@@ -106,6 +107,35 @@ function foliageMap() {
 // directional depth pass and glare in the lens.
 export const sunDirection = new T.Vector3(-0.603, 0.235, -0.762).normalize();
 
+// Project a ray onto the actual sequence of door leaves and three-window
+// bays on either car. Both the passenger skin and the car use this mask.
+export const glazingLight = `
+  float windowOpening(vec2 zy){
+    float z=mod(trainZ-zy.x,${carPitch});
+    vec3 door=abs(z-vec3(${doorCentres}));
+    float edge=min(door.x,min(door.y,door.z));
+    float frame=abs(mod(edge-.731,1.60167)-.80083);
+    float gap=edge<.731?abs(edge-.346)-.228:frame-.693;
+    float jamb=smoothstep(-.037,.048,-gap);
+    float sill=1.-smoothstep(.428,.516,abs(zy.y-1.752));
+    return jamb*sill;
+  }
+  float sunlightThroughWindow(vec3 w){
+    vec3 pane=w+sun*((-3.074-w.x)/sun.x);
+    return windowOpening(pane.zy);
+  }
+  // Match the service lamps and the green markers on every fourth rib.
+  // Both tunnel segments use the same distance from the entrance.
+  vec3 tunnelLight(vec3 w){
+    float z=mod(w.z,${routeLength}.0)-189.42;
+    float rib=floor(z/6.85+.5);
+    float along=max(0.,abs(z-rib*6.85)-.755);
+    vec3 tint=mod(rib,4.)<.5?vec3(.39,.91,1.):vec3(1.,.543,.178);
+    float dy=w.y-2.82;
+    float intensity=1./(1.+along*along*1.73+dy*dy*.68);
+    return tint*intensity;
+  }`;
+
 const solidVertex = `
   attribute vec3 paint;
   attribute vec2 finish;
@@ -137,6 +167,80 @@ const solidVertex = `
     gl_Position=projectionMatrix*viewMatrix*p;
   }`;
 
+// Reflection and transmission must see the same drops, including on the
+// moving door leaves. Positions are in metres in the pane's local frame.
+const condensation = `
+  vec3 droplets(vec2 p,float t){
+    vec2 q=p*vec2(48.,30.);
+    q.y+=fract(floor(q.x)*.618034)*3.;
+    q.y+=t*.365;
+    vec2 cell=floor(q);
+    vec3 seed=textureLod(noiseMap,(cell+.5)/512.,0.).rgb;
+    vec2 center=fract(seed.gb*vec2(38.27,56.67)+seed.r*vec2(7.87,19.37));
+    vec2 v=fract(q)-mix(vec2(.209),vec2(.791),center);
+    v.y*=1.06+.29*center.x;
+    v.x*=1.+v.y*1.17;
+    float rsq=dot(v,v);
+    float mask=1.-smoothstep(.001,.006+.033*seed.r*seed.r,rsq);
+    mask*=smoothstep(.416,.76,seed.r);
+    return vec3(v*mask*7.,mask);
+  }
+  vec3 runoff(vec2 st){
+    // Narrow streams collect beads at different speeds, with intermittent
+    // pauses from surface tension. Side windows trail towards the tail.
+    float lane=floor(st.x*11.);
+    vec3 seed=textureLod(noiseMap,vec2(lane+.5,113.5)/512.,0.).rgb;
+    float cycle=time*(.096+seed.g*.128)+seed.r*9.;
+    float age=fract(cycle);
+    float y=(age+.077*sin(cycle*11.)) * 1.68;
+    float tail=st.y-2.481+y;
+    float turn=.014*sin(st.y*13.+seed.b*45.)+.004*sin(st.y*32.+seed.g*67.);
+    float dx=fract(st.x*11.)-.5+(seed.b-.5)*.51+turn*11.;
+    float head=length(vec2(dx,tail*6.));
+    float drop=1.-smoothstep(.024,.131,head);
+    float trail=(1.-smoothstep(.009,.051,abs(dx)))*smoothstep(0.,.04,tail)*(1.-smoothstep(.04,.51,tail));
+    vec3 stream=vec3(dx*(drop*7.+trail*12.),tail*drop*45.,drop+.42*trail);
+    return stream*smoothstep(.22,.74,seed.r);
+  }
+  vec3 glassDrops(vec2 st,float dist){
+    vec3 bead=droplets(st,0.)+.85*droplets(st*.627,time*.613);
+    float lean=abs(norm.x)*speed*.37;
+    vec2 slant=vec2(st.x-(st.y-1.6)*lean,st.y);
+    vec3 stream=runoff(slant);
+    bead=bead*(1.-.73*stream.z)+stream;
+    bead.y-=stream.x*lean;
+    // The swept arc shares its angle with the actual wiper linkage.
+    if(norm.z>.85 && local.z>0. && abs(local.x+1.67)>.42){
+      float dx=local.x+1.67-sign(local.x+1.67)*.878;
+      vec2 arm=vec2(dx,local.y-1.336);
+      float a=atan(-arm.x,arm.y);
+      float radius=length(arm);
+      float edge=smoothstep(.182,.196,radius)*(1.-smoothstep(.819,.853,radius));
+      float zone=(1.-smoothstep(.386,.401,abs(a)))*edge;
+      float fresh=1.-smoothstep(.0,.71,abs(sweep-a));
+      bead*=1.-zone*(.591+.409*fresh);
+      bead.z+=edge*.37*exp(-abs(abs(a)-.407)*247.);
+    }
+    return bead*(1.-smoothstep(3.,13.,dist))*rain;
+  }`;
+
+const refractionFragment = `
+  varying vec3 world,norm,local;
+  uniform sampler2D noiseMap,opaqueDepth;
+  uniform float speed,rain,time,sweep;
+  ${condensation}
+  void main(){
+    vec2 uv=gl_FragCoord.xy/vec2(textureSize(opaqueDepth,0));
+    if(gl_FragCoord.z>texture2D(opaqueDepth,uv).r)discard;
+    float dist=length(world-cameraPosition);
+    if(dist>13.)discard;
+    vec2 st=vec2(abs(norm.z)>.66?local.x:local.z,local.y);
+    vec3 bead=glassDrops(st,dist);
+    vec3 tangent=abs(norm.z)>.66?vec3(1.,0.,0.):vec3(0.,0.,1.);
+    vec2 slope=(mat3(viewMatrix)*(tangent*bead.x+vec3(0.,bead.y,0.))).xy;
+    gl_FragColor=vec4(.5+.5*slope,clamp(bead.z,0.,1.),1./(13.*gl_FragCoord.w));
+  }`;
+
 const solidFragment =
   common +
   `
@@ -148,6 +252,7 @@ const solidFragment =
   uniform float trainZ, trainLength, mapPixel, sweep, slide, bore, inside, speed, mirrorSign;
   uniform sampler2D carSigns,adverts;
   ${terrain}
+  ${glazingLight}
   float occlusion(){
     vec3 p=(lightVP*vec4(world+norm*.017,1.)).xyz*.5+.5;
     if(max(abs(p.x-.5),abs(p.y-.5))>.498)return 1.;
@@ -160,6 +265,21 @@ const solidFragment =
   }
   float lamp(vec3 delta){return 1./(1.+dot(delta,delta));}
   float repeatZ(float z,float spacing){return mod(z+.5*spacing,spacing)-.5*spacing;}
+  // In the reflection direction, find the nearest point of the fluorescent
+  // tube. Its projected width varies with roughness and viewing distance.
+  float strip(vec3 r,float x,float y,float rough,bool platform){
+    float h=y-world.y;
+    if(r.y<.017 || h<=0.)return 0.;
+    float t=h/r.y;
+    vec2 hit=world.xz+t*r.xz;
+    float end=platform?max(0.,abs(repeatZ(hit.y-2.,6.))-1.194):
+      max(0.,abs(repeatZ(hit.y-trainZ+8.24,16.862))-7.685);
+    float width=.064+rough*t;
+    vec2 delta=vec2(hit.x-x,end)/width;
+    float visible=platform?1.-smoothstep(25.5,28.,abs(hit.y)):
+      1.-smoothstep(16.1,16.68,abs(hit.y-trainZ+16.67));
+    return visible*exp(-dot(delta,delta))*.096/width;
+  }
   vec3 brushed(vec3 n,vec2 slope){
     return normalize(n+(abs(n.y)>.65 ? vec3(slope.x,0.,slope.y) :
                       abs(n.z)>.65 ? vec3(slope,0.) : vec3(0.,slope.y,slope.x)));
@@ -167,32 +287,7 @@ const solidFragment =
   // The G channel stores the diffuse value. R and B encode two components
   // of the normal, keeping the surface detail in a single texture fetch.
   vec2 tangent(vec3 texel){return (texel.rb-vec2(.502))*2.;}
-  // Each pair of rings propagates from a fixed impact in world space.
-  // Their phase is independent of the camera and of the frame rate.
-  vec2 impact(vec2 p,float tick) {
-    vec2 grid=floor(p);
-    vec3 drop=texture2D(noiseMap,(grid+.5)/512.,-8.).rgb;
-    float age=fract(tick+drop.r);
-    vec2 offset=fract(p)-clamp(drop.gb,vec2(.36),vec2(.64));
-    float d=length(offset);
-    float wave=d-.34*age;
-    float envelope=exp(-abs(wave)*35.)*(1.-age);
-    return offset*inversesqrt(dot(offset,offset)+.002)*sin(wave*145.)*envelope;
-  }
-  // Condensation beads and rivulets in the material's own coordinates.
-  vec3 droplets(vec2 p,float t){
-    vec2 q=p*vec2(48.,30.);
-    float drift=t*.365;
-    q.y+=drift;
-    vec2 cell=floor(q);
-    vec3 seed=texture2D(noiseMap,(cell+.5)/512.,-8.).rgb;
-    vec2 v=fract(q)-clamp(seed.gb,vec2(.24),vec2(.76));
-    v.y*=1.24;
-    float rsq=dot(v,v);
-    float mask=1.-smoothstep(.007,.03,rsq);
-    mask*=smoothstep(.26,.65,seed.r);
-    return vec3(v*mask*7.,mask);
-  }
+  ${condensation}
   float hand(vec2 pos,float a,float reach,float width){
     vec2 dir=vec2(sin(a),cos(a));
     float d=length(pos-dir*clamp(dot(pos,dir),-14.,reach));
@@ -331,6 +426,11 @@ const solidFragment =
       base*=.288+wood.g*1.742;
       n=brushed(n,tangent(wood)*.81);
       spec=.16;
+    }else if(m==31){
+      vec2 grain=texture2D(noiseMap,st*vec2(.31,2.1)).gb-.5;
+      n=brushed(n,grain*.062);
+      base*=.61+.28*grain.x+grime*.36;
+      spec=.91;gloss=191.;
     }else if(m==6 || m==13 || m==14){
       n=brushed(n,tangent(ageing)*(m==13?.08:.235));
       base*=1.+grime*(m==13?.35:.89);
@@ -403,8 +503,12 @@ const solidFragment =
     float diffuse=max(0.,dot(n,sun));
     if(m==7)diffuse=.15+.53*abs(dot(n,sun));
     if(diffuse>.0 && night<.995 && rain<.995){
-      bool town=world.x< -4.9 || world.x>6.04 || abs(world.z)>39.;
-      visible=town ? daylight(world,n) : occlusion();
+      #ifdef TRAIN
+        visible=occlusion();
+      #else
+        bool town=world.x< -4.9 || world.x>6.04 || abs(world.z)>39.;
+        visible=town ? daylight(world,n) : occlusion();
+      #endif
     }
     float sunlit=visible*(1.-night)*(1.-rain)*(1.-bore);
     float facing=sat(1.-abs(dot(n,ray)));
@@ -416,18 +520,27 @@ const solidFragment =
     vec3 direct=vec3(1.29,.862,.478)*diffuse*sunlit*(1.+.451*max(n.y,0.));
     float lamps=0.;
     if(world.x>-4. && world.x<8. && abs(world.z)<30.){
-      float z=repeatZ(world.z-2.,6.);
-      lamps+=lamp(vec3(world.x-2.17,world.y-3.62,z*.74))*3.9;
-      lamps+=lamp(vec3(world.x-1.,world.y-3.55,z*.66))*1.6;
+      float z=max(0.,abs(repeatZ(world.z-2.,6.))-1.194);
+      lamps+=lamp(vec3(world.x-2.56,world.y-3.747,z))*2.45;
+      lamps+=lamp(vec3(world.x-1.32,world.y-3.747,z))*2.1;
+      lamps+=lamp(vec3(world.x-4.7,world.y-3.747,z))*1.56;
       float vending=min(abs(world.z-1.3),min(abs(world.z+10.),abs(world.z-14.)));
       lamps+=lamp(vec3(world.x-3.42,world.y-1.19,vending)*1.55)*1.82;
       lamps+=lamp(vec3(world.x-2.4,world.y-3.,world.z-2.32))*.83;
       lamps+=lamp(vec3(world.x,world.y-1.,world.z-trainZ))*.64;
     }
     lamps*=smoothstep(-3.9,.87,world.x)*(1.-smoothstep(4.4,6.,world.x))*(1.-smoothstep(26.,29.,abs(world.z)));
-    vec3 pool=vec3(1.,.794,.564)*min(1.21,lamps)*(.076+.857*night+.164*rain*(1.-night));
+    vec3 pool=vec3(1.,.794,.564)*min(1.21,lamps)*(.076+.844*night+.192*rain*(1.-night));
     float canopy=smoothstep(-.4,2.,world.x)*(1.-smoothstep(4.6,6.,world.x))*(1.-smoothstep(23.,28.,abs(world.z)))*(1.-smoothstep(3.96,4.2,world.y));
     ambient*=1.-canopy*(.364-.051*night);
+    if(world.x>-.7 && world.x<6. && abs(world.z)<27.){
+      float vending=min(abs(world.z-1.3),min(abs(world.z+10.),abs(world.z-14.)));
+      vec3 offset=vec3(3.54-world.x,1.21-world.y,vending);
+      float spill=lamp(offset*1.35)*(.12+.77*night+.13*rain);
+      pool+=mix(vec3(.33,.86,1.),vec3(1.,.27,.063),step(0.,world.z))*spill*(.69+.31*n.x);
+      // The unlit backs of the roof beams receive only reflected light.
+      pool*=1.-.55*smoothstep(3.3,4.,world.y);
+    }
     if(world.y<.022){
       if(world.x>=0.){
         ao*=.68+.32*smoothstep(.0,.54,abs(world.x-5.22));
@@ -440,8 +553,23 @@ const solidFragment =
       }
     }
     #ifdef TRAIN
-    if(abs(world.x+1.67)<1.342 && world.y>.055 && world.y<2.343 && local.z<-.21 && local.z>-trainLength+.21){
-      pool+=vec3(.684,.734,.723)*(.51+.24*night)*(.72+.28*smoothstep(.2,2.1,world.y));
+    bool saloon=abs(world.x+1.67)<1.36 && world.y>.055 && world.y<2.343 && local.z<-.21 && local.z>-trainLength+.21;
+    if(saloon){
+      float lateral=abs(world.x+1.67);
+      float lampEdge=abs(lateral-.73);
+      float shade=1.-smoothstep(.02,.58,lampEdge);
+      float ceiling=smoothstep(1.55,2.34,world.y);
+      pool*=.31;
+      pool+=vec3(.794,.803,.744)*(.39+.28*night)*(.77+.21*n.y+.32*ceiling);
+      pool+=ceiling*shade*vec3(.287,.209,.139);
+      float bounce=smoothstep(.2,1.23,lateral)*(1.-smoothstep(.91,1.71,world.y));
+      pool+=vec3(.018,.138,.109)*bounce;
+      ao*=1.-.38*ceiling*smoothstep(.81,1.345,lateral);
+      if(m==19){
+        float edge=abs(repeatZ(local.z+.822, .552));
+        ao*=.79+.21*smoothstep(.001,.036,edge);
+        base+=vec3(.014,.064,.057)*pow(facing,2.);
+      }
     }
     #endif
     // Light spilling out of the carriage and two forward-facing headlamps.
@@ -458,20 +586,41 @@ const solidFragment =
     #ifdef TRAIN
       // Inside the saloon the low sun is sliced up by window mullions.
       // Ceiling tubes still light the car underneath the headland.
-      if(abs(world.x+1.67)<1.36&&world.y>.093&&local.z<-.21&&local.z>-trainLength+.21) {
-        float bar=abs(repeatZ(local.z-(world.x+3.06)*sun.z/sun.x,1.61));
-        float shaft=smoothstep(.058,.16,bar)*(1.-smoothstep(1.81,2.38,world.y));
-        direct*=.176+.692*shaft;
-        if(world.y<.56)pool+=vec3(.113,.087,.072)*shaft*sunlit;
+      if(saloon) {
+        float shaft=sunlightThroughWindow(world);
+        direct*=.08+.96*shaft;
+        pool+=vec3(.312,.163,.068)*shaft*sunlit;
         ao*=.76+.24*smoothstep(.145,.639,world.y);
         pool+=bore*vec3(.057,.086,.093);
       }
     #endif
     if(abs(mirrorSign)>.5)pool+=vec3(.48,.525,.531);
+    if(bore>.001){
+      float wall=smoothstep(1.37,2.88,abs(world.x+1.67));
+      pool+=tunnelLight(world)*bore*mix(.527,1.987,wall);
+    }
     ambient*=1.-bore*.875;
     vec3 rgb=base*((ambient+pool)*ao+direct);
     float specular=spec*(1.+facing*facing*2.)*pow(sat(dot(normalize(sun-ray),n)),gloss);
     rgb+=vec3(1.,.79,.477)*sunlit*specular;
+    #ifdef TRAIN
+      if(saloon && (m==31 || m==6 || m==20)){
+        float rough=m==31?.035:m==6?.085:.173;
+        float tube=strip(r,-.94,2.302,rough,false)+strip(r,-2.4,2.302,rough,false);
+        if(m==31){
+          float side=sign(r.x);
+          float t=(1.404-side*(world.x+1.67))/max(.001,abs(r.x));
+          float open=windowOpening(world.zy+t*r.zy);
+          float skyLight=(1.-night)*(1.-rain*.37)*(1.-bore);
+          vec3 cabin=mix(vec3(.037,.081,.083),vec3(.541,.501,.412),smoothstep(.2,2.1,world.y+t*r.y));
+          vec3 pane=mix(vec3(.074,.131,.183),vec3(.94,.639,.378),skyLight);
+          cabin=mix(cabin,pane,open);
+          rgb=mix(rgb,cabin,.69);
+          rgb+=vec3(.79,.927,1.)*pow(facing,4.)*.38;
+        }
+        rgb+=vec3(1.,.865,.627)*tube*(m==31?1.54:m==6?.615:.394);
+      }
+    #endif
     if(m==6 || m==14 || m==13){
       float refl=(m==14?.403:.081)+.214*pow(facing,3.)+rain*.093;
 
@@ -486,6 +635,11 @@ const solidFragment =
         }
       #endif
       rgb=mix(rgb,environment,refl*(.52+.48*visible)*(1.-bore*.94));
+      if(world.x>-.53 && world.x<5.47 && dist<24. && abs(world.z)<29.){
+        float rough=m==13?.091:.051;
+        float tube=strip(r,1.32,3.747,rough,true)+strip(r,2.56,3.747,rough,true);
+        rgb+=vec3(1.,.881,.699)*tube*(.14+.7*night+.33*rain);
+      }
       if(m==14 && n.y>.93 && world.x>.0 && world.x<.34){
         float specLine=exp(-abs(world.z-trainZ)*.471);
         rgb+=vec3(.764,.579,.321)*(.129+.32*night)*specLine;
@@ -504,26 +658,9 @@ const solidFragment =
         vec2 uv=gl_FragCoord.xy/resolution.xy;
         uv.x=1.-uv.x;
         uv+=.0015*tangent(ageing);
-        if(rain>.001&&m==11&&dist<15.){
-          float fadeDrops=(1.-smoothstep(4.,15.,dist))*rain;
-          vec2 slip=st+vec2(.0,.071*time);
-          bead=droplets(st,0.)+.8*droplets(st*.51,time*.613);
-          float drift=texture2D(noiseMap,slip*vec2(2.27,.064)).b-.46;
-          bead.xy+=vec2(drift,.01)*.36;
-          // Each pass pushes beads towards the outer edge of the wiped fan.
-          if(norm.z>.85 && local.z>0. && abs(local.x+1.67)>.42){
-            float dx=local.x+1.67-sign(local.x+1.67)*.878;
-            vec2 arm=vec2(dx,local.y-1.336);
-            float a=atan(-arm.x,arm.y);
-            float radius=length(arm);
-            float edge=smoothstep(.182,.196,radius)*(1.-smoothstep(.819,.853,radius));
-            float zone=(1.-smoothstep(.386,.401,abs(a)))*edge;
-            float fresh=1.-smoothstep(.0,.71,abs(sweep-a));
-            bead*=1.-zone*(.591+.409*fresh);
-            bead.z+=edge*.37*exp(-abs(abs(a)-.407)*247.);
-          }
-          bead*=fadeDrops;
-          uv+=bead.xy*.052;
+        if(rain>.001&&m==11&&dist<13.){
+          bead=glassDrops(st,dist);
+          uv+=bead.xy*.074;
         }
         if(inside>.5 && m==11 && abs(norm.x)>.86){
           reflection=local.x>-1.67?texture2D(platformImage,uv).rgb:texture2D(windshieldImage,uv).rgb;
@@ -539,13 +676,17 @@ const solidFragment =
       if(m==11){
         rgb=reflection*vec3(.78,.93,.97)+vec3(.006,.017,.024);
         alpha=clamp(.193+fresnel+grime*.21+bead.z*.364,.231,.956);
-        rgb+=vec3(.807,.884,.978)*(bead.z*.29+.276*bead.y);
-        if(inside>.5)alpha=clamp(.071+night*.113+facing*facing*.507+bore*.29+bead.z*.54,.05,.641);
+        float glint=smoothstep(.24,.57,-bead.y+.36*bead.x);
+        rgb+=vec3(.807,.884,.978)*(bead.z*.116+.204*bead.y+.887*glint);
+        if(inside>.5){
+          rgb*=1.+bore*.314;
+          alpha=clamp(.071+night*.113+facing*facing*.507+bore*.438+bead.z*.31,.05,.739);
+        }
       }else rgb=mix(rgb,reflection,.51+.37*fresnel);
       rgb+=glare(r)*.75*(1.-inside)*(1.-bore);
     }
     if(selfLight>0.){
-      vec3 lit=base*mix(.947,1.136,night);
+      vec3 lit=base*mix(.947,atlas.x>=0.?.926:1.074,night);
       if(m==17)lit*=1.124;
       if(m==16||m==15)lit*=.984;
       rgb=mix(rgb,lit,min(1.,selfLight*(.56+.44*night)))+base*max(0.,selfLight-1.);
@@ -557,13 +698,17 @@ const solidFragment =
         vec2 offset=vec2(n.x,n.z)*vec2(.047,.171);
         vec2 center=clamp(uv+offset,vec2(.005),vec2(.995));
         vec3 mirror=texture2D(wetImage,center).rgb;
-        float roughness=(.021-.018*min(wet,1.))*(.46+.54*fade);
-        vec2 axis=vec2(.0022,roughness);
-        mirror=mirror*.48+.26*(texture2D(wetImage,center+axis).rgb+texture2D(wetImage,center-axis).rgb);
+        float roughness=(.032-.027*min(wet,1.))*(.46+.54*fade);
+        vec2 axis=vec2(.0016,roughness);
+        mirror=mirror*.34+.237*(texture2D(wetImage,center+axis).rgb+texture2D(wetImage,center-axis).rgb)
+                            +.093*(texture2D(wetImage,center+2.42*axis).rgb+texture2D(wetImage,center-2.42*axis).rgb);
         float fresnel=pow(facing,2.1);
         vec3 shine=max(vec3(0.),mirror-.64);
-        rgb=mix(rgb,mirror,wet*(.21+.53*fresnel));
-        rgb+=shine*wet*mix(.52,.97,night);
+        rgb=mix(rgb,mirror,wet*(.267+.56*fresnel));
+        rgb+=shine*wet*mix(.63,1.21,night);
+        float rough=mix(.147,.033,min(1.,wet));
+        float tube=strip(r,1.32,3.747,rough,true)+strip(r,2.56,3.747,rough,true)+strip(r,4.7,3.747,rough,true);
+        rgb+=vec3(1.,.795,.617)*tube*wet*(.32+.94*night);
       }
     #endif
     rgb=aerial(rgb,world,ray,dist,1.-bore);
@@ -639,5 +784,6 @@ export function materials(textures, shadow) {
     reflectedSurface: surface({ MIRROR_FLOOR: 1 }),
     body: surface({ TRAIN: 1 }),
     glass: surface({ TRAIN: 1 }, true),
+    refraction: shader(solidVertex, refractionFragment, { side: T.DoubleSide }),
   };
 }
